@@ -7,8 +7,9 @@ App(
     entry_point="quac_app",
     stack_size=4 * 1024,  # Increased for picopass emulation
     fap_category="Tools",
+    sources=["*.c", "!tests", "!dist"],
     # Optional values
-    fap_version="0.10.0",
+    fap_version="0.11.0",
     fap_icon="images/quac.png",  # 10x10 1-bit PNG
     fap_description="Quick Action remote control app",
     fap_author="Roberto De Feo",

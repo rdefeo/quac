@@ -7,7 +7,9 @@ typedef enum {
     QScene_ActionSettings,
     QScene_ActionRename,
     QScene_ActionCreateGroup,
+    QScene_ActionCreatePlaylist,
     QScene_ActionIRList,
+    QScene_PlaylistPlayback,
     QScene_About,
     QScene_count
 } appScenes;
@@ -18,6 +20,7 @@ typedef enum {
     QView_SubMenu, // Action: Rename, Delete, Import, IR List
     QView_TextInput, // Action: Rename, Create Group
     QView_Popup, // About screen
+    QView_PlaylistProgress,
 } appView;
 
 typedef enum {
