@@ -116,6 +116,7 @@ static void scene_settings_show_hidden_changed(VariableItem* item) {
     uint8_t index = variable_item_get_current_value_index(item);
     variable_item_set_current_value_text(item, show_offon_text[index]);
     app->settings.show_hidden = show_offon_value[index];
+    app->refresh_items = true;
 }
 
 static void scene_settings_enter_callback(void* context, uint32_t index) {

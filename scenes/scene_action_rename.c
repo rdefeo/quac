@@ -76,12 +76,7 @@ bool scene_action_rename_on_event(void* context, SceneManagerEvent event) {
             FS_Error fs_result =
                 storage_common_rename(app->storage, old_path, furi_string_get_cstr(new_path));
             if(fs_result == FSE_OK) {
-                ItemsView* new_items = item_get_items_view_from_path(app, dir_name);
-                item_items_view_free(app->items_view);
-                app->items_view = new_items;
-                // furi_string_swap(item->path, new_path);
-                // furi_string_set_str(item->name, app->temp_cstr);
-                // item_prettify_name(item->name);
+                furi_string_swap(item->path, new_path);
             } else {
                 FURI_LOG_E(
                     TAG, "Rename file failed! %s", filesystem_api_error_get_desc(fs_result));

@@ -61,11 +61,7 @@ bool scene_action_create_group_on_event(void* context, SceneManagerEvent event) 
 
             FS_Error fs_result =
                 storage_common_mkdir(app->storage, furi_string_get_cstr(new_group_path));
-            if(fs_result == FSE_OK) {
-                ItemsView* new_items = item_get_items_view_from_path(app, current_path);
-                item_items_view_free(app->items_view);
-                app->items_view = new_items;
-            } else {
+            if(fs_result != FSE_OK) {
                 FURI_LOG_E(
                     TAG, "Create Group failed! %s", filesystem_api_error_get_desc(fs_result));
                 FuriString* error_msg = furi_string_alloc_printf(

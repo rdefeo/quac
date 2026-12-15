@@ -243,22 +243,13 @@ bool scene_action_settings_on_event(void* context, SceneManagerEvent event) {
                     // the scene should write the new file, eh?
                     scene_manager_next_scene(app->scene_manager, QScene_ActionIRList);
                 } else {
-                    // just copy the file here
-                    FuriString* current_path = furi_string_alloc();
-                    if(app->selected_item != EMPTY_ACTION_INDEX) {
-                        Item* item = ItemArray_get(app->items_view->items, app->selected_item);
-                        path_extract_dirname(furi_string_get_cstr(item->path), current_path);
-                    } else {
-                        furi_string_set(current_path, app->items_view->path);
-                    }
-                    // TODO: this should be a method
                     FuriString* file_name = furi_string_alloc();
                     path_extract_filename(import_file, file_name, false);
                     // FURI_LOG_I(TAG, "Importing file %s", furi_string_get_cstr(file_name));
                     FuriString* full_path;
                     full_path = furi_string_alloc_printf(
                         "%s/%s",
-                        furi_string_get_cstr(current_path),
+                        furi_string_get_cstr(app->items_view->path),
                         furi_string_get_cstr(file_name));
                     // FURI_LOG_I(TAG, "New path is %s", furi_string_get_cstr(full_path));
 
@@ -309,20 +300,13 @@ bool scene_action_settings_on_event(void* context, SceneManagerEvent event) {
                     dialog_message_show_storage_error(
                         app->dialog, "Can't import link file as a link!");
                 } else {
-                    FuriString* current_path = furi_string_alloc();
-                    if(app->selected_item != EMPTY_ACTION_INDEX) {
-                        Item* item = ItemArray_get(app->items_view->items, app->selected_item);
-                        path_extract_dirname(furi_string_get_cstr(item->path), current_path);
-                    } else {
-                        furi_string_set(current_path, app->items_view->path);
-                    }
                     FuriString* file_name = furi_string_alloc();
                     path_extract_filename(import_file, file_name, false);
 
                     FuriString* full_path;
                     full_path = furi_string_alloc_printf(
                         "%s/%s.ql", // path/filename.ext.ql
-                        furi_string_get_cstr(current_path),
+                        furi_string_get_cstr(app->items_view->path),
                         furi_string_get_cstr(file_name));
                     FURI_LOG_I(
                         TAG,
@@ -330,32 +314,27 @@ bool scene_action_settings_on_event(void* context, SceneManagerEvent event) {
                         furi_string_get_cstr(import_file),
                         furi_string_get_cstr(full_path));
 
+                    const char* destination = furi_string_get_cstr(full_path);
                     File* file_link = storage_file_alloc(app->storage);
-                    if(storage_file_open(
-                           file_link,
-                           furi_string_get_cstr(full_path),
-                           FSAM_WRITE,
-                           FSOM_CREATE_NEW)) {
-                        const char* cimport_file = furi_string_get_cstr(import_file);
-                        const unsigned int cimport_file_len = strlen(cimport_file);
-                        size_t bytes_written =
-                            storage_file_write(file_link, cimport_file, cimport_file_len);
-                        if(bytes_written != cimport_file_len) {
-                            FURI_LOG_E(
-                                TAG,
-                                "Copy as link failure: incorrect bytes written. Expected %d, wrote %d",
-                                cimport_file_len,
-                                bytes_written);
-                        }
-                    } else {
-                        dialog_message_show_storage_error(app->dialog, "Error writing link file!");
-                        FURI_LOG_E(
-                            TAG,
-                            "Copy file as link failed! File %s already exists",
-                            furi_string_get_cstr(full_path));
-                    }
-                    storage_file_close(file_link);
+                    bool created =
+                        storage_file_open(file_link, destination, FSAM_WRITE, FSOM_CREATE_NEW);
+                    size_t length = furi_string_size(import_file);
+                    bool written = created &&
+                                   storage_file_write(
+                                       file_link, furi_string_get_cstr(import_file), length) ==
+                                       length &&
+                                   storage_file_sync(file_link);
+                    bool closed = storage_file_close(file_link);
                     storage_file_free(file_link);
+                    if(!created) {
+                        dialog_message_show_storage_error(app->dialog, "Could not create link.");
+                    } else if(!written || !closed) {
+                        bool removed = storage_common_remove(app->storage, destination) == FSE_OK;
+                        dialog_message_show_storage_error(
+                            app->dialog,
+                            removed ? "Could not save link." :
+                                      "Save failed. Could not\nremove partial link.");
+                    }
 
                     furi_string_free(file_name);
                     furi_string_free(full_path);
@@ -379,8 +358,6 @@ void scene_action_settings_on_exit(void* context) {
     App* app = context;
     submenu_reset(app->sub_menu);
 
-    // Rebuild our list on exit, to pick up any renames
-    ItemsView* new_items = item_get_items_view_from_path(app, app->items_view->path);
-    item_items_view_free(app->items_view);
-    app->items_view = new_items;
+    // Keep the same item indices throughout nested actions, including Rename.
+    app->refresh_items = true;
 }
