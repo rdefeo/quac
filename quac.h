@@ -47,6 +47,7 @@ typedef struct App {
     ItemsView* items_view;
     int depth;
     int selected_item;
+    bool refresh_items;
 
     FuriString* temp_str; // used for renames/etc
     char temp_cstr[MAX_NAME_LEN]; // used for renames/etc

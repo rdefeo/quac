@@ -64,6 +64,14 @@ typedef struct {
     size_t scroll_counter;
 } ActionMenuModel;
 
+static bool action_menu_has_header(const ActionMenuModel* model) {
+    return model->show_headers && !furi_string_empty(model->header);
+}
+
+static size_t action_menu_landscape_rows(const ActionMenuModel* model) {
+    return ITEMS_PER_SCREEN_LANDSCAPE + (action_menu_has_header(model) ? 0 : 1);
+}
+
 // Returns the adjusted scroll counter, accounting for the initial pause/delay
 // when an item is first selected
 size_t get_adjusted_scroll_counter(bool selected, size_t scroll_counter) {
@@ -99,7 +107,7 @@ static void action_menu_draw_landscape(Canvas* canvas, ActionMenuModel* model) {
     const uint8_t item_height = 16;
     uint8_t item_width = canvas_width(canvas) - 5; // space for scrollbar
 
-    const bool have_header = furi_string_size(model->header) && model->show_headers;
+    const bool have_header = action_menu_has_header(model);
 
     canvas_clear(canvas);
     if(have_header) {
@@ -109,7 +117,7 @@ static void action_menu_draw_landscape(Canvas* canvas, ActionMenuModel* model) {
     canvas_set_font(canvas, FontSecondary);
 
     size_t position = 0;
-    const size_t items_on_screen = ITEMS_PER_SCREEN_LANDSCAPE + (have_header ? 0 : 1);
+    const size_t items_on_screen = action_menu_landscape_rows(model);
     uint8_t y_offset = have_header ? 16 : 0;
     const size_t x_txt_start = model->show_icons ? 18 : 4;
 
@@ -182,7 +190,7 @@ static void action_menu_draw_landscape(Canvas* canvas, ActionMenuModel* model) {
 }
 
 static void action_menu_draw_portrait(Canvas* canvas, ActionMenuModel* model) {
-    const bool have_header = furi_string_size(model->header) && model->show_headers;
+    const bool have_header = action_menu_has_header(model);
     const size_t items_per_screen = have_header ? ITEMS_PER_SCREEN_PORTRAIT :
                                                   ITEMS_PER_SCREEN_PORTRAIT + 1;
     const size_t active_screen = model->position / items_per_screen;
@@ -304,7 +312,7 @@ static void action_menu_process_up(ActionMenu* action_menu) {
                     model->position = items_size - 1;
                 }
             } else {
-                const size_t items_on_screen = furi_string_empty(model->header) ? 4 : 3;
+                const size_t items_on_screen = action_menu_landscape_rows(model);
                 if(model->position > 0) {
                     model->position--;
                     if((model->position == model->window_position) &&
@@ -338,10 +346,11 @@ static void action_menu_process_down(ActionMenu* action_menu) {
                     model->position = 0;
                 }
             } else {
-                const size_t items_on_screen = furi_string_empty(model->header) ? 4 : 3;
+                const size_t items_on_screen = action_menu_landscape_rows(model);
                 if(model->position < items_size - 1) {
                     model->position++;
-                    if((model->position - model->window_position > items_on_screen - 2) &&
+                    if(items_size > items_on_screen &&
+                       (model->position - model->window_position > items_on_screen - 2) &&
                        (model->window_position < items_size - items_on_screen)) {
                         model->window_position++;
                     }
@@ -602,7 +611,7 @@ void action_menu_set_selected_item(ActionMenu* action_menu, uint32_t index) {
                     model->window_position -= 1;
                 }
 
-                const size_t items_on_screen = furi_string_empty(model->header) ? 4 : 3;
+                const size_t items_on_screen = action_menu_landscape_rows(model);
 
                 if(items_size <= items_on_screen) {
                     model->window_position = 0;

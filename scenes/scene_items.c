@@ -49,6 +49,25 @@ void scene_items_on_enter(void* context) {
 
     ActionMenu* menu = app->action_menu;
     action_menu_reset(menu);
+    bool restore_selection = app->refresh_items;
+    if(restore_selection) {
+        app->refresh_items = false;
+        ItemsView* previous = app->items_view;
+        ItemsView* updated = item_get_items_view_from_path(app, previous->path);
+        int selected = app->selected_item;
+        app->selected_item = EMPTY_ACTION_INDEX;
+        if(selected >= 0 && (size_t)selected < ItemArray_size(previous->items)) {
+            const Item* original = ItemArray_get(previous->items, selected);
+            for(size_t i = 0; i < ItemArray_size(updated->items); ++i) {
+                if(furi_string_equal(original->path, ItemArray_get(updated->items, i)->path)) {
+                    app->selected_item = i;
+                    break;
+                }
+            }
+        }
+        app->items_view = updated;
+        item_items_view_free(previous);
+    }
     if(app->settings.layout == QUAC_APP_LANDSCAPE)
         action_menu_set_layout(menu, ActionMenuLayoutLandscape);
     else
@@ -98,6 +117,8 @@ void scene_items_on_enter(void* context) {
             app);
     }
 
+    if(restore_selection && app->selected_item >= 0)
+        action_menu_set_selected_item(menu, app->selected_item);
     view_dispatcher_switch_to_view(app->view_dispatcher, QView_ActionMenu);
 }
 bool scene_items_on_event(void* context, SceneManagerEvent event) {

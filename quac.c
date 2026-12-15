@@ -49,6 +49,7 @@ App* app_alloc() {
 
     // data member initialize
     app->depth = 0;
+    app->refresh_items = false;
     app->selected_item = -1;
 
     app->temp_str = furi_string_alloc();
