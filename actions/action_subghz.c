@@ -2,6 +2,10 @@
 
 #include <flipper_format/flipper_format_i.h>
 
+#if __has_include(<subghz/blocks/custom_btn.h>)
+#include <subghz/blocks/custom_btn.h>
+#endif
+
 #include "helpers/subghz_txrx.h"
 
 #include "action_i.h"
@@ -53,6 +57,11 @@ static void action_subghz_raw_end_callback(void* context) {
 void action_subghz_tx(void* context, const FuriString* action_path, FuriString* error) {
     App* app = context;
     const char* file_name = furi_string_get_cstr(action_path);
+
+#ifdef SUBGHZ_CUSTOM_BTN_OK
+    // Momentum otherwise reuses the previous file's button code during encoding.
+    subghz_custom_btns_reset();
+#endif
 
     FlipperFormat* fff_data_file = flipper_format_file_alloc(app->storage);
 

@@ -1,205 +1,223 @@
-// Methods for Quac Playlist transmission
-
-#include <toolbox/stream/stream.h>
-#include <toolbox/stream/file_stream.h>
-#include <toolbox/path.h>
+// Quac playlists contain one signal path (optionally quoted) or "pause <ms>" per line.
 #include <toolbox/args.h>
-
-#include <notification/notification_messages.h>
+#include <toolbox/path.h>
+#include <toolbox/stream/file_stream.h>
 
 #include "action_i.h"
+#include "playlist_limits.h"
+#include "playlist_playback.h"
 #include "quac.h"
 
-/** Open the Playlist file and then transmit each action
- * 
- * Each line of the playlist file is one of:
- *   <file_path>
- *      Full SD card path, or relative path to action to be transmitted. Must be
- *      one of the supported filetypes (.sub, .rfid, [.ir coming soon])
- * 
- *      If an .rfid file has a space followed by a number, that will be the
- *      duration for that RFID transmission. All other .rfid files will use
- *      the value specified in the Settings
- * 
- *   pause <ms>
- *      Pauses the playback for 'ms' milliseconds.
- * 
- * Blank lines, and comments (start with '#') are ignored. Whitespace is trimmed.
- * 
-*/
-void action_qpl_tx(void* context, const FuriString* action_path, FuriString* error) {
-    App* app = context;
+static bool playlist_cancelled(const atomic_bool* cancel) {
+    return cancel && atomic_load(cancel);
+}
 
-    // Save the current durations, in case the are changed during playback
-    uint32_t orig_subghz_duration = app->settings.subghz_duration;
-    uint32_t orig_rfid_duration = app->settings.rfid_duration;
-    uint32_t orig_nfc_duration = app->settings.nfc_duration;
-    uint32_t orig_ibutton_duration = app->settings.ibutton_duration;
-    uint32_t orig_picopass_duration = app->settings.picopass_duration;
+// Read sequentially without a seek per line or an unbounded stream_read_line allocation.
+// Large playlists still work. Only a single action line needs to fit in memory.
+typedef struct {
+    Stream* file;
+    size_t next;
+    size_t size;
+    uint8_t data[256];
+} PlaylistReader;
 
-    FuriString* buffer;
-    buffer = furi_string_alloc();
-
-    Stream* file = file_stream_alloc(app->storage);
-    if(file_stream_open(file, furi_string_get_cstr(action_path), FSAM_READ, FSOM_OPEN_EXISTING)) {
-        while(stream_read_line(file, buffer)) {
-            furi_string_trim(buffer); // remove '\n\r' line endings, cleanup spaces
-            // FURI_LOG_I(TAG, "line: %s", furi_string_get_cstr(buffer));
-
-            // Skip blank lines
-            if(furi_string_size(buffer) == 0) {
-                continue;
+static bool playlist_next(
+    PlaylistReader* reader,
+    FuriString* line,
+    FuriString* error,
+    const atomic_bool* cancel) {
+    furi_string_reset(line);
+    bool comment = false;
+    for(;;) {
+        if(reader->next == reader->size) {
+            if(playlist_cancelled(cancel)) return false;
+            reader->next = 0;
+            reader->size = stream_read(reader->file, reader->data, sizeof(reader->data));
+            if(file_stream_get_error(reader->file) != FSE_OK) {
+                ACTION_SET_ERROR("Error reading playlist");
+                return false;
             }
-
-            // Skip comments
-            char first_char = furi_string_get_char(buffer, 0);
-            if(first_char == '#') {
-                continue;
-            }
-
-            // Check if buffer is a "command", and not just a filename
-            // Commands will contain spaces
-            bool processed_special_command = false;
-            FuriString* args_tmp;
-            args_tmp = furi_string_alloc();
-            do {
-                if(!args_read_string_and_trim(buffer, args_tmp)) {
-                    // No spaces found, buffer and args_tmp are now have same contents
-                    break;
-                }
-
-                // FURI_LOG_I(
-                //     TAG,
-                //     "args_temp: '%s', buffer: '%s'",
-                //     furi_string_get_cstr(args_tmp),
-                //     furi_string_get_cstr(buffer));
-
-                // OK, there's a space, and args_tmp is the first token, buffer is the rest
-                if(furi_string_cmpi_str(args_tmp, "pause") == 0) {
-                    processed_special_command = true;
-                    uint32_t pause_length = 0;
-                    if(sscanf(furi_string_get_cstr(buffer), "%lu", &pause_length) == 1) {
-                        FURI_LOG_I(TAG, "Pausing playlist for %lu ms", pause_length);
-                        furi_delay_ms(pause_length);
-                    } else {
-                        ACTION_SET_ERROR("Playlist: Invalid or missing pause time");
-                    }
-                    break;
-                }
-
-                // First token wasn't "pause", so maybe args_tmp is a filename followed
-                // by a transmit duration in ms in buffer
-                // Note: Not using path_extract_extension since it expects to find slashes in the
-                // path, and thus won't work if we have a relative path file
-                char ext[MAX_EXT_LEN + 1] = "";
-                size_t dot = furi_string_search_rchar(args_tmp, '.');
-                if(dot != FURI_STRING_FAILURE && furi_string_size(args_tmp) - dot <= MAX_EXT_LEN) {
-                    strlcpy(ext, &(furi_string_get_cstr(args_tmp))[dot], MAX_EXT_LEN);
-                }
-
-                // FURI_LOG_I(TAG, " - Found extension of %s", ext);
-
-                if(!strcmp(ext, ".sub")) {
-                    uint32_t subghz_duration = 0;
-                    // FURI_LOG_I(TAG, "SubGhz file with duration");
-                    if(sscanf(furi_string_get_cstr(buffer), "%lu", &subghz_duration) == 1) {
-                        FURI_LOG_I(TAG, "SubGhz duration = %lu", subghz_duration);
-                        app->settings.subghz_duration = subghz_duration;
-                    }
-                } else if(!strcmp(ext, ".rfid")) {
-                    uint32_t rfid_duration = 0;
-                    // FURI_LOG_I(TAG, "RFID file with duration");
-                    if(sscanf(furi_string_get_cstr(buffer), "%lu", &rfid_duration) == 1) {
-                        FURI_LOG_I(TAG, "RFID duration = %lu", rfid_duration);
-                        app->settings.rfid_duration = rfid_duration;
-                    }
-                } else if(!strcmp(ext, ".nfc")) {
-                    uint32_t nfc_duration = 0;
-                    if(sscanf(furi_string_get_cstr(buffer), "%lu", &nfc_duration) == 1) {
-                        FURI_LOG_I(TAG, "NFC duration = %lu", nfc_duration);
-                        app->settings.nfc_duration = nfc_duration;
-                    }
-                } else if(!strcmp(ext, ".ibtn")) {
-                    uint32_t ibutton_duration = 0;
-                    if(sscanf(furi_string_get_cstr(buffer), "%lu", &ibutton_duration) == 1) {
-                        FURI_LOG_I(TAG, "iButton duration = %lu", ibutton_duration);
-                        app->settings.ibutton_duration = ibutton_duration;
-                    }
-                } else if(!strcmp(ext, ".picopass")) {
-                    uint32_t picopass_duration = 0;
-                    if(sscanf(furi_string_get_cstr(buffer), "%lu", &picopass_duration) == 1) {
-                        FURI_LOG_I(TAG, "Picopass duration = %lu", picopass_duration);
-                        app->settings.picopass_duration = picopass_duration;
-                    }
-                }
-
-            } while(false);
-
-            furi_string_swap(buffer, args_tmp);
-            furi_string_free(args_tmp);
-
-            if(processed_special_command) {
-                continue;
-            }
-
-            first_char = furi_string_get_char(buffer, 0);
-            // Using relative paths? Prepend path of our playlist file
-            if(first_char != '/') {
-                FuriString* dirname;
-                dirname = furi_string_alloc();
-                path_extract_dirname(furi_string_get_cstr(action_path), dirname);
-                furi_string_cat_printf(dirname, "/%s", furi_string_get_cstr(buffer));
-                furi_string_swap(dirname, buffer);
-                furi_string_free(dirname);
-            }
-
-            char ext[MAX_EXT_LEN + 1] = "";
-            path_extract_extension(buffer, ext, MAX_EXT_LEN);
-            if(!strcmp(ext, ".sub")) {
-                action_subghz_tx(context, buffer, error);
-                // Reset our default duration back - in case it was changed during playback
-                app->settings.subghz_duration = orig_subghz_duration;
-            } else if(!strcmp(ext, ".rfid")) {
-                action_rfid_tx(context, buffer, error);
-                // Reset our default duration back - in case it was changed during playback
-                app->settings.rfid_duration = orig_rfid_duration;
-            } else if(!strcmp(ext, ".ir")) {
-                action_ir_tx(context, buffer, error);
-            } else if(!strcmp(ext, ".nfc")) {
-                action_nfc_tx(context, buffer, error);
-                // Reset our default duration back - in case it was changed during playback
-                app->settings.nfc_duration = orig_nfc_duration;
-            } else if(!strcmp(ext, ".ibtn")) {
-                action_ibutton_tx(context, buffer, error);
-                // Reset our default duration back - in case it was changed during playback
-                app->settings.ibutton_duration = orig_ibutton_duration;
-            } else if(!strcmp(ext, ".picopass")) {
-                action_picopass_tx(context, buffer, error);
-                // Reset our default duration back - in case it was changed during playback
-                app->settings.picopass_duration = orig_picopass_duration;
-            } else if(!strcmp(ext, ".qpl")) {
-                ACTION_SET_ERROR("Playlist: Can't call playlist from playlist");
-            } else {
-                ACTION_SET_ERROR(
-                    "Playlist: Unknown file/command! %s", furi_string_get_cstr(buffer));
-            }
-
-            if(furi_string_size(error)) {
-                // Abort playing the playlist - one of our actions failed
-                break;
-            }
-
-            // Playlist action complete!
-            // TODO: Do we need a small delay (say 25ms) between actions?
-            // TODO: Should we blip the light a diff color to indicate that
-            //       we're done with one command and moving to the next?
-            // furi_delay_ms(25);
+            if(!reader->size) break;
         }
+
+        char c = reader->data[reader->next++];
+        if(c == '\n') {
+            if(!furi_string_empty(line)) break;
+            comment = false;
+        } else if(!comment && c != '\r') {
+            if(furi_string_empty(line)) {
+                if(c == ' ' || c == '\t') continue;
+                if(c == '#') {
+                    comment = true;
+                    continue;
+                }
+            }
+            if(!c || furi_string_size(line) >= PLAYLIST_MAX_BYTES) {
+                ACTION_SET_ERROR("Invalid or oversized\nplaylist entry");
+                return false;
+            }
+            furi_string_push_back(line, c);
+        }
+    }
+    furi_string_trim(line);
+    return !furi_string_empty(line);
+}
+
+static void playlist_signal(App* app, FuriString* path, const char* args, FuriString* error) {
+    char ext[MAX_EXT_LEN] = {0};
+    path_extract_extension(path, ext, sizeof(ext));
+    void (*play)(void*, const FuriString*, FuriString*);
+    uint32_t* duration;
+    if(!strcmp(ext, ".sub")) {
+        play = action_subghz_tx;
+        duration = &app->settings.subghz_duration;
+    } else if(!strcmp(ext, ".rfid")) {
+        play = action_rfid_tx;
+        duration = &app->settings.rfid_duration;
+    } else if(!strcmp(ext, ".nfc")) {
+        play = action_nfc_tx;
+        duration = &app->settings.nfc_duration;
+    } else if(!strcmp(ext, ".ibtn")) {
+        play = action_ibutton_tx;
+        duration = &app->settings.ibutton_duration;
+    } else if(!strcmp(ext, ".picopass")) {
+        play = action_picopass_tx;
+        duration = &app->settings.picopass_duration;
+    } else if(!strcmp(ext, ".ir")) {
+        action_ir_tx(app, path, error);
+        return;
+    } else if(!strcmp(ext, ".qpl")) {
+        ACTION_SET_ERROR("Playlist: Can't call playlist from playlist");
+        return;
     } else {
-        ACTION_SET_ERROR("Could not open playlist");
+        ACTION_SET_ERROR("Playlist: Unknown file/command! %s", furi_string_get_cstr(path));
+        return;
     }
 
-    furi_string_free(buffer);
-    file_stream_close(file);
-    stream_free(file);
+    // An optional override applies to this entry only, even if playback fails.
+    uint32_t original = *duration;
+    if(*args && !playlist_parse_number(args, duration)) {
+        ACTION_SET_ERROR("Playlist: Invalid signal duration");
+        return;
+    }
+    play(app, path, error);
+    *duration = original;
+}
+
+static bool playlist_parse_entry(
+    FuriString* line,
+    FuriString* entry,
+    const char* directory,
+    uint32_t* pause,
+    FuriString* error) {
+    // Older SDKs do not check for a missing closing quote.
+    if(furi_string_get_char(line, 0) == '"' &&
+       (furi_string_size(line) < 2 ||
+        furi_string_search_char(line, '"', 1) == FURI_STRING_FAILURE)) {
+        ACTION_SET_ERROR("Playlist: Missing closing quote in signal path");
+        return false;
+    }
+    if(!args_read_probably_quoted_string_and_trim(line, entry) || furi_string_empty(entry)) {
+        ACTION_SET_ERROR("Playlist: Invalid signal path");
+        return false;
+    }
+    // Strip comments only after extracting the path, which may itself contain '#'.
+    size_t comment = furi_string_search_char(line, '#', 0);
+    if(comment != FURI_STRING_FAILURE) {
+        furi_string_left(line, comment);
+        furi_string_trim(line);
+    }
+    if(furi_string_cmpi_str(entry, "pause") == 0) {
+        *pause = playlist_positive_number(furi_string_get_cstr(line));
+        if(!*pause) {
+            ACTION_SET_ERROR("Playlist: Invalid or missing pause time");
+            return false;
+        }
+        furi_string_printf(entry, "Pause %lu ms", (unsigned long)*pause);
+    } else if(furi_string_get_char(entry, 0) != '/') {
+        furi_string_replace_at(entry, 0, 0, directory);
+    }
+    return true;
+}
+
+void action_qpl_repeat_tx(
+    void* context,
+    const FuriString* path,
+    FuriString* error,
+    uint32_t count,
+    const atomic_bool* cancel,
+    PlaylistPlaybackCallback callback,
+    void* callback_context) {
+    App* app = context;
+    if(playlist_cancelled(cancel) || !furi_string_empty(error)) return;
+
+    PlaylistReader reader = {.file = file_stream_alloc(app->storage)};
+    FuriString* line = furi_string_alloc();
+    FuriString* entry = furi_string_alloc();
+    FuriString* directory = furi_string_alloc();
+    path_extract_dirname(furi_string_get_cstr(path), directory);
+    furi_string_push_back(directory, '/');
+    uint32_t total = 0;
+    if(!file_stream_open(reader.file, furi_string_get_cstr(path), FSAM_READ, FSOM_OPEN_EXISTING)) {
+        ACTION_SET_ERROR("Could not open playlist");
+    } else if(callback) {
+        // Count once for the progress bar, even when repeating indefinitely.
+        while(playlist_next(&reader, line, error, cancel))
+            ++total;
+    }
+
+    bool needs_rewind = callback != NULL;
+    while(!playlist_cancelled(cancel) && furi_string_empty(error)) {
+        if(needs_rewind && !stream_rewind(reader.file)) {
+            ACTION_SET_ERROR("Could not rewind playlist");
+            break;
+        }
+        needs_rewind = true;
+        uint32_t index = 0;
+        if(callback) callback(callback_context, PlaylistPlaybackPass, NULL, 0, total);
+        while(!playlist_cancelled(cancel) && playlist_next(&reader, line, error, cancel)) {
+            uint32_t ms = 0;
+            if(!playlist_parse_entry(line, entry, furi_string_get_cstr(directory), &ms, error))
+                break;
+            ++index;
+            if(callback) {
+                callback(
+                    callback_context,
+                    PlaylistPlaybackEntry,
+                    furi_string_get_cstr(entry),
+                    index,
+                    total);
+            }
+            if(playlist_cancelled(cancel)) break;
+            if(ms) {
+                while(ms && !playlist_cancelled(cancel)) {
+                    uint32_t interval = MIN(ms, 50U);
+                    furi_delay_ms(interval);
+                    ms -= interval;
+                }
+                if(playlist_cancelled(cancel)) break;
+            } else {
+                playlist_signal(app, entry, furi_string_get_cstr(line), error);
+                if(!furi_string_empty(error)) break;
+            }
+            if(callback) callback(callback_context, PlaylistPlaybackEntryDone, NULL, index, total);
+        }
+
+        if(playlist_cancelled(cancel) || !furi_string_empty(error)) break;
+        if(!index) {
+            ACTION_SET_ERROR("Playlist has no actions");
+            break;
+        }
+        if(count && --count == 0) break;
+    }
+
+    file_stream_close(reader.file);
+    stream_free(reader.file);
+    furi_string_free(directory);
+    furi_string_free(entry);
+    furi_string_free(line);
+}
+
+void action_qpl_tx(void* context, const FuriString* action_path, FuriString* error) {
+    action_qpl_repeat_tx(context, action_path, error, 1, NULL, NULL, NULL);
 }

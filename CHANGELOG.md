@@ -1,3 +1,12 @@
+## Unreleased
+
+- Create and edit playlists on the Flipper. Add signals and pauses, reorder or remove entries, and keep existing comments and duration overrides.
+- Convert Sub-Ghz-Playlist-Creator `.txt` files automatically on selection. Quac keeps the original and chooses an unused `.qpl` name.
+- Play a playlist once, a set number of times, or indefinitely. The live screen shows the playlist, current entry, recent activity, and progress. Press Back to stop.
+- Support quoted paths with spaces and reject invalid playback times.
+- Protect edits with a temporary file and recovery backup. Limit drafts and converted playlists to 64 entries and 8 KiB.
+- Reset Momentum's shared button state before each Sub-GHz signal so files retain their own commands.
+
 ## 0.10.0
 
 - Added support for Picopass / iClass (.picopass) emulation
