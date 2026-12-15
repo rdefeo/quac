@@ -63,6 +63,8 @@ void action_tx(void* context, Item* item, FuriString* error) {
 
     if(!strcmp(item->ext, ".sub")) {
         action_subghz_tx(context, path, error);
+    } else if(!strcasecmp(item->ext, ".gne")) {
+        action_genie_tx(context, path, error);
     } else if(!strcmp(item->ext, ".ir")) {
         action_ir_tx(context, path, error);
     } else if(!strcmp(item->ext, ".rfid")) {

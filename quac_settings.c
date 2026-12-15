@@ -10,6 +10,7 @@ void quac_set_default_settings(App* app) {
     app->settings.layout = QUAC_APP_LANDSCAPE;
     app->settings.show_icons = true;
     app->settings.show_headers = true;
+    app->settings.genie_frequency = 315000000;
     app->settings.subghz_duration = 1500;
     app->settings.rfid_duration = 2500;
     app->settings.nfc_duration = 1000;
@@ -113,6 +114,10 @@ void quac_load_settings(App* app) {
         } else {
             app->settings.show_hidden = (temp_data32 == 1) ? true : false;
         }
+        if(flipper_format_read_uint32(fff_settings, "Genie Frequency", &temp_data32, 1) &&
+           (temp_data32 == 315000000 || temp_data32 == 390000000)) {
+            app->settings.genie_frequency = temp_data32;
+        }
     } while(false);
 
     furi_string_free(temp_str);
@@ -191,6 +196,11 @@ void quac_save_settings(App* app) {
             break;
         }
 
+        if(!flipper_format_write_uint32(
+               fff_settings, "Genie Frequency", &app->settings.genie_frequency, 1)) {
+            FURI_LOG_E(TAG, "SETTINGS: Failed to write 'Genie Frequency'");
+            break;
+        }
         successful = true;
     } while(false);
 

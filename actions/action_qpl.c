@@ -106,6 +106,10 @@ void action_qpl_tx(void* context, const FuriString* action_path, FuriString* err
                         FURI_LOG_I(TAG, "SubGhz duration = %lu", subghz_duration);
                         app->settings.subghz_duration = subghz_duration;
                     }
+                } else if(!strcasecmp(ext, ".gne")) {
+                    if(!furi_string_empty(buffer)) {
+                        ACTION_SET_ERROR("Genie: Duration override is not supported");
+                    }
                 } else if(!strcmp(ext, ".rfid")) {
                     uint32_t rfid_duration = 0;
                     // FURI_LOG_I(TAG, "RFID file with duration");
@@ -138,6 +142,8 @@ void action_qpl_tx(void* context, const FuriString* action_path, FuriString* err
             furi_string_swap(buffer, args_tmp);
             furi_string_free(args_tmp);
 
+            if(furi_string_size(error)) break;
+
             if(processed_special_command) {
                 continue;
             }
@@ -159,6 +165,8 @@ void action_qpl_tx(void* context, const FuriString* action_path, FuriString* err
                 action_subghz_tx(context, buffer, error);
                 // Reset our default duration back - in case it was changed during playback
                 app->settings.subghz_duration = orig_subghz_duration;
+            } else if(!strcasecmp(ext, ".gne")) {
+                action_genie_tx(context, buffer, error);
             } else if(!strcmp(ext, ".rfid")) {
                 action_rfid_tx(context, buffer, error);
                 // Reset our default duration back - in case it was changed during playback
