@@ -14,7 +14,7 @@ This app allows you to organize previously recorded signals, of any type*, so th
 
 The app does not provide any recording functionality - you must use the existing Flipperzero apps to create the saved files for your action/device. Quac! provides some basic functionality to manage your files. Or, you can manage the folder structure manually on your SD card.
 
-> Supported files include: Sub-Ghz (.sub), RFID (.rfid), Infrared (.ir), NFC (.nfc), iButton (.ibtn), and Picopass/iClass (.picopass)
+> Supported files include: Sub-Ghz (.sub), Genie Recorder (.gne), RFID (.rfid), Infrared (.ir), NFC (.nfc), iButton (.ibtn), and Picopass/iClass (.picopass)
 
 ## Features
 
@@ -45,6 +45,23 @@ The app does not provide any recording functionality - you must use the existing
 The signal files are played back as recorded. During playback/transmit, the LED light will flash blue until the action is complete. For RFID, NFC, iButton, and Picopass signals, they are continuously played back for their defined durations: RFID - 2.5 seconds, NFC - 1 second, iButton - 1 second, Picopass - 1 second. These defaults can be changed in [application Settings](README.md#application-settings).
 
 SubGhz signals that are dynamic (i.e. have rolling codes / counters) will be re-saved on playback, ensuring the persistence of the new counter values. If an External SubGhz antenna is available, it will be used.
+
+## Genie Recorder playback
+
+Quac recognizes version 2 files from [Genie Recorder](https://github.com/jamisonderek/flipper-zero-tutorials/tree/main/subghz/apps/genie-recorder). The `.gne` extension is case-insensitive.
+
+The existing [import options](#action-settings) determine where Quac saves the playback position.
+
+* **Import Here** creates a separate copy. Changes to that copy do not update the original.
+* **Import Link Here** creates a Quac Link (`.ql`) that stores the original file's path. Quac and Genie Recorder share the same playback position when they use the same file. Moving or renaming the original breaks the link.
+
+Existing `.qpl` playlists can reference a `.gne` file directly. The playlist player does not resolve `.ql` shortcuts. A duration override on a Genie entry stops the playlist with an error. The **SubGhz Duration** setting does not apply to Genie files.
+
+**Settings → Genie Freq.** applies to all Genie files because the format stores no frequency. The choices are 315 MHz (default) and 390 MHz.
+
+Quac saves the next position before playback starts. An interruption or radio error can therefore skip a code. Partial captures stop when exhausted. A complete capture wraps after its last entry.
+
+Playback with a physical opener remains unverified.
 
 ## Signal Organization
 

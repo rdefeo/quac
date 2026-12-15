@@ -45,6 +45,16 @@ static const uint32_t duration_value[V_DURATION_COUNT] = {
     10000,
 };
 
+static const char* const genie_frequency_text[2] = {"315 MHz", "390 MHz"};
+static const uint32_t genie_frequency_value[2] = {315000000, 390000000};
+
+static void scene_settings_genie_frequency_changed(VariableItem* item) {
+    App* app = variable_item_get_context(item);
+    uint8_t index = variable_item_get_current_value_index(item);
+    app->settings.genie_frequency = genie_frequency_value[index];
+    variable_item_set_current_value_text(item, genie_frequency_text[index]);
+}
+
 static const char* const disabled_enabled_text[2] = {"Disabled", "Enabled"};
 static const uint32_t disabled_enabled_value[2] = {false, true};
 
@@ -273,6 +283,17 @@ void scene_settings_on_enter(void* context) {
         app->settings.show_hidden,
         show_offon_value,
         show_offon_text);
+
+    scene_settings_add_value_item(
+        vil,
+        &item_index,
+        "Genie Freq.",
+        2,
+        scene_settings_genie_frequency_changed,
+        app,
+        app->settings.genie_frequency,
+        genie_frequency_value,
+        genie_frequency_text);
 
     // Last item is always "About"; record its index for scene_settings_on_event
     scene_settings_about_index = item_index;

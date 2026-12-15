@@ -154,7 +154,7 @@ void item_prettify_name(FuriString* name) {
 ItemType item_get_item_type_from_extension(const char* ext) {
     ItemType type = Item_Unknown;
 
-    if(!strcmp(ext, ".sub")) {
+    if(!strcmp(ext, ".sub") || !strcasecmp(ext, ".gne")) {
         type = Item_SubGhz;
     } else if(!strcmp(ext, ".rfid")) {
         type = Item_RFID;

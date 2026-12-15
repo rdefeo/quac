@@ -76,7 +76,7 @@ static bool scene_action_settings_import_file_browser_callback(
     UNUSED(item_name);
     char ext[MAX_EXT_LEN];
     path_extract_extension(path, ext, MAX_EXT_LEN);
-    if(!strcmp(ext, ".sub")) {
+    if(!strcmp(ext, ".sub") || !strcasecmp(ext, ".gne")) {
         memcpy(*icon, icon_get_frame_data(&I_SubGHz_10px, 0), 32); // TODO: find the right size!
     } else if(!strcmp(ext, ".rfid")) {
         memcpy(*icon, icon_get_frame_data(&I_RFID_10px, 0), 32);
