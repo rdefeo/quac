@@ -338,6 +338,15 @@ static bool playlist_load(App* app, FuriString* error) {
     return success;
 }
 
+static bool playlist_has_action(struct PlaylistDraft* draft) {
+    for(size_t i = 0; i < PlaylistEntryArray_size(draft->entries); ++i) {
+        const char* line = furi_string_get_cstr(*PlaylistEntryArray_get(draft->entries, i));
+        line += strspn(line, " \t\r\n");
+        if(*line && *line != '#') return true;
+    }
+    return false;
+}
+
 static void playlist_finish(App* app) {
     ItemsView* items = item_get_items_view_from_path(app, app->items_view->path);
     item_items_view_free(app->items_view);
@@ -459,12 +468,12 @@ bool scene_action_create_playlist_on_event(void* context, SceneManagerEvent even
         playlist_show_text(app, PlaylistPause);
         break;
     case PlaylistSave:
-        if(!furi_string_empty(draft->path)) {
-            if(!draft->dirty || playlist_save(app)) playlist_finish(app);
-        } else if(PlaylistEntryArray_size(draft->entries)) {
-            playlist_show_text(app, PlaylistName);
-        } else {
+        if(!playlist_has_action(draft)) {
             dialog_message_show_storage_error(app->dialog, "Add an entry first.");
+        } else if(furi_string_empty(draft->path)) {
+            playlist_show_text(app, PlaylistName);
+        } else if(!draft->dirty || playlist_save(app)) {
+            playlist_finish(app);
         }
         break;
     default:
